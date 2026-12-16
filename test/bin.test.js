@@ -93,6 +93,27 @@ describe('CLI', () => {
     expect(aws.keys).toEqual(['v1/css/app.css', 'v1/js/app.js'])
   })
 
+  it('Should upload the files as public by default', async () => {
+    await run(['statics', ...credentialsArgs])
+
+    expect(aws.uploads[0].headers['x-amz-acl']).toBe('public-read')
+  })
+
+  it('Should accept other ACL', async () => {
+    const {code} = await run(['statics', ...credentialsArgs, '--ACL=private'])
+
+    expect(code).toBe(0)
+    expect(aws.uploads[0].headers['x-amz-acl']).toBe('private')
+  })
+
+  it('Should send no ACL with `--ACL=none`', async () => {
+    const {code} = await run(['statics', ...credentialsArgs, '--ACL=none'])
+
+    expect(code).toBe(0)
+    expect(aws.uploads).toHaveLength(2)
+    expect(aws.uploads[0].headers).not.toHaveProperty('x-amz-acl')
+  })
+
   it('Should create a CloudFront invalidation', async () => {
     const {code} = await run([
       'statics',

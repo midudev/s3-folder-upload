@@ -47,7 +47,7 @@ https://my-bucket.s3.eu-west-1.amazonaws.com/assets/app.js
 ```
 
 > [!IMPORTANT]
-> Files are public by default (`ACL: 'public-read'`). New S3 buckets have ACLs disabled and reject them: see [Bucket permissions](#bucket-permissions).
+> Files are public by default, with the `public-read` ACL. New S3 buckets have ACLs disabled and reject it: add `--ACL=none`. See [Bucket permissions](#bucket-permissions).
 
 ## Install
 
@@ -63,17 +63,18 @@ It is tested with Node.js 22, 24 and 26.
 s3-folder-upload <folder> [more folders] [options]
 ```
 
-| Option                     | Description                                                                           |
-| -------------------------- | ------------------------------------------------------------------------------------- |
-| `--bucket`                 | Name of the bucket                                                                    |
-| `--region`                 | Region of the bucket, like `eu-west-1`                                                |
-| `--accessKeyId`            | Your access key id                                                                    |
-| `--secretAccessKey`        | Your secret access key                                                                |
-| `--useIAMRoleCredentials`  | Let the AWS SDK find the credentials. See [Credentials](#credentials)                 |
-| `--uploadFolder`           | Folder of the bucket to upload the files to. By default, the root                     |
-| `--useFoldersForFileTypes` | Group the files in folders by type. See [File types](#file-types)                     |
-| `--awsDistributionId`      | CloudFront distribution to invalidate. It needs `--awsInvalidationPath` too           |
-| `--awsInvalidationPath`    | Path to invalidate, like `"/*"`. Use quotes, so your terminal does not expand the `*` |
+| Option                     | Description                                                                                                          |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `--bucket`                 | Name of the bucket                                                                                                   |
+| `--region`                 | Region of the bucket, like `eu-west-1`                                                                               |
+| `--accessKeyId`            | Your access key id                                                                                                   |
+| `--secretAccessKey`        | Your secret access key                                                                                               |
+| `--useIAMRoleCredentials`  | Let the AWS SDK find the credentials. See [Credentials](#credentials)                                                |
+| `--uploadFolder`           | Folder of the bucket to upload the files to. By default, the root                                                    |
+| `--ACL`                    | Who can access the files. Use `none` if your bucket has ACLs disabled. See [Bucket permissions](#bucket-permissions) |
+| `--useFoldersForFileTypes` | Group the files in folders by type. See [File types](#file-types)                                                    |
+| `--awsDistributionId`      | CloudFront distribution to invalidate. It needs `--awsInvalidationPath` too                                          |
+| `--awsInvalidationPath`    | Path to invalidate, like `"/*"`. Use quotes, so your terminal does not expand the `*`                                |
 
 For example, to upload `dist` to the `v2` folder of the bucket and clear the CloudFront cache:
 
@@ -81,7 +82,7 @@ For example, to upload `dist` to the `v2` folder of the bucket and clear the Clo
 s3-folder-upload dist --uploadFolder=v2 --awsDistributionId=E1A2B3C4D5 --awsInvalidationPath="/v2/*"
 ```
 
-The other [options](#options), like `ACL` or `CacheControl`, are only available from Node.js.
+The other [options](#options), like `CacheControl`, are only available from Node.js.
 
 ## Node.js
 
@@ -135,7 +136,7 @@ If an upload fails, it prints the error and ends the process with the exit code 
 
 `ACL`, `CacheControl`, `ContentEncoding` and `Expires` can also be set for each file, with `filesOptions`.
 
-`ContentEncoding` and `ACL: 'none'` need the version 2.4.0 or later.
+`ContentEncoding`, `ACL: 'none'` and the `--ACL` option of the CLI need the version 2.4.0 or later.
 
 ### Cache
 
@@ -190,15 +191,15 @@ steps:
 
 ## Bucket permissions
 
-The `ACL` you need depends on your bucket:
+The ACL you need depends on your bucket. Set it with `--ACL` in the CLI, or with the `ACL` option in Node.js:
 
-| Your bucket                                          | Use                              |
-| ---------------------------------------------------- | -------------------------------- |
-| Has ACLs disabled, the default of S3 for new buckets | `ACL: 'none'`, only from Node.js |
-| Has ACLs enabled, and the files are public           | The default, `'public-read'`     |
-| Has ACLs enabled, and the files are private          | `ACL: 'private'`                 |
+| Your bucket                                          | Use                        |
+| ---------------------------------------------------- | -------------------------- |
+| Has ACLs disabled, the default of S3 for new buckets | `none`                     |
+| Has ACLs enabled, and the files are public           | The default, `public-read` |
+| Has ACLs enabled, and the files are private          | `private`                  |
 
-With `'none'`, the policy of your bucket decides who can read the files.
+With `none`, the policy of your bucket decides who can read the files.
 
 This is the IAM policy that the user or role needs. `s3:PutObjectAcl` is only for buckets with ACLs, and `cloudfront:CreateInvalidation` only for invalidations:
 
@@ -231,10 +232,10 @@ S3_FOLDER_UPLOAD_LOG=only_errors s3-folder-upload dist
 ## Troubleshooting
 
 **`AccessControlListNotSupported: The bucket does not allow ACLs`**<br>
-Your bucket has ACLs disabled. Use `ACL: 'none'` from Node.js, or enable the ACLs of the bucket to use the CLI.
+Your bucket has ACLs disabled. Use `--ACL=none` in the CLI, or `ACL: 'none'` in Node.js.
 
 **`AccessDenied`**<br>
-Check the [IAM policy](#bucket-permissions). If it is right, your bucket may be blocking public access: use `ACL: 'private'`.
+Check the [IAM policy](#bucket-permissions). If it is right, your bucket may be blocking public access: use the `private` ACL, or `none` if it has ACLs disabled.
 
 **I uploaded a new version, but I still see the old one**<br>
 Files with the same path are always overwritten, so it is probably [cached](#cache). If you use CloudFront, invalidate it too.
