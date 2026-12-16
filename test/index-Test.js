@@ -223,6 +223,22 @@ describe('s3FolderUpload', () => {
       })
     })
 
+    it('Should use the given `ContentEncoding`', async () => {
+      const folder = createFolder({'app.js': '', 'index.html': ''})
+
+      await s3FolderUpload(folder, credentials, {}, undefined, {
+        'app.js': {ContentEncoding: 'gzip'}
+      })
+
+      expect(headersOf('js/app.js')).to.include({
+        'content-encoding': 'gzip',
+        'content-type': 'application/javascript'
+      })
+      expect(headersOf('html/index.html')).to.not.have.property(
+        'content-encoding'
+      )
+    })
+
     it('Should use the given `ACL`, `CacheControl` and `Expires`', async () => {
       await s3FolderUpload(createFolder({'app.js': ''}), credentials, {
         ACL: 'private',

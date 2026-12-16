@@ -64,14 +64,20 @@ s3FolderUpload(directoryName, credentials, options, invalidation)
 - `uploadFolder` (default: `undefined`): If it's specified, the statics will be uploaded to the folder, so if you upload `static.js` to `https://statics.s3.eu-west-1.amazonaws.com` with a `uploadFolder` with value `my-statics` the file will be uploaded to: `https://statics.s3.eu-west-1.amazonaws.com/my-statics/static.js`.
 - `ACL` (default: `public-read`): It defines which AWS accounts or groups are granted access and the type of access. Use `none` to send no ACL, if the bucket has the ACLs disabled.
 - `CacheControl` (default: `public, max-age=31536000`): HTTP header holds directives (instructions) for caching in both requests and responses.
+- `ContentEncoding` (default: `br` for `.br` files and `gzip` for `.gz` and `.gzip` files): Use it for compressed files that keep their original extension.
 - `Expires` (default: `31536000`): Header contains the date/time after which the response is considered stale. If there is a Cache-Control header with the max-age or s-maxage directive in the response, the Expires header is ignored.
 
-If you use programatically the library, you could overwrite the `ACL`, `CacheControl` and `Expires` values to file level.
+If you use programatically the library, you could overwrite the `ACL`, `CacheControl`, `ContentEncoding` and `Expires` values to file level.
 
 ```javascript
 const options = {
   useFoldersForFileTypes: false,
   useIAMRoleCredentials: false,
+}
+
+const invalidation = {
+  awsDistributionId: "<Your CloudFront Distribution Id>",
+  awsInvalidationPath: "<The Path to Invalidate>"
 }
 
 const filesOptions = {
@@ -81,7 +87,7 @@ const filesOptions = {
   }
 }
 
-s3FolderUpload(directoryName, credentials, options, filesOptions)
+s3FolderUpload(directoryName, credentials, options, invalidation, filesOptions)
 ```
 
 ## CLI
