@@ -1,12 +1,16 @@
 {
   "name": "s3-folder-upload",
-  "version": "2.3.4",
+  "version": "2.4.0",
   "description": "Upload statics to S3 server",
   "main": "index.js",
   "license": "ISC",
   "bin": {
     "s3-folder-upload": "./bin/s3-folder-upload.js"
   },
+  "files": [
+    "bin",
+    "lib"
+  ],
   "scripts": {
     "test": "bun test",
     "lint": "bun lint",
