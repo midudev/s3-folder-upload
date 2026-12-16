@@ -143,7 +143,10 @@ describe('s3FolderUpload', () => {
         useFoldersForFileTypes: false
       })
 
-      expect(aws.keys).toEqual([`${folder}/js/app.js`])
+      // In Windows too, the keys have slashes
+      expect(aws.keys).toEqual([
+        `${folder.split(path.sep).join('/')}/js/app.js`
+      ])
     })
 
     it('Should warn, but not fail, if the folder does not exist', async () => {
@@ -155,6 +158,131 @@ describe('s3FolderUpload', () => {
       expect(console.error.mock.lastCall[1]).toContain(folder)
       expect(process.exit).not.toHaveBeenCalled()
     })
+  })
+
+  describe('exclude (#25)', () => {
+    const upload = (files, exclude) =>
+      s3FolderUpload(createFolder(files), credentials, {
+        exclude,
+        useFoldersForFileTypes: false
+      })
+
+    it('Should not upload the given files and folders', async () => {
+      const files = {
+        'app.js': '',
+        'fonts/a.woff2': '',
+        'fonts/old/b.woff2': '',
+        'index.html': ''
+      }
+
+      await upload(files, ['app.js', 'fonts'])
+
+      expect(aws.keys).toEqual(['index.html'])
+    })
+
+    it('Should accept only one, as a string', async () => {
+      await upload({'app.js': '', 'index.html': ''}, 'app.js')
+
+      expect(aws.keys).toEqual(['index.html'])
+    })
+
+    it('Should read them from the folder to upload', async () => {
+      const files = {
+        'app.js': '',
+        'app.json': '',
+        'fonts-v2/a.woff2': '',
+        'lib/app.js': '',
+        'lib/fonts/a.woff2': ''
+      }
+
+      await upload(files, ['app.js', 'fonts'])
+
+      expect(aws.keys).toEqual([
+        'app.json',
+        'fonts-v2/a.woff2',
+        'lib/app.js',
+        'lib/fonts/a.woff2'
+      ])
+    })
+
+    it('Should accept patterns', async () => {
+      const files = {
+        'app.js': '',
+        'app.js.map': '',
+        'lib/a.js': '',
+        'lib/a.js.map': '',
+        'lib/test/a.js': ''
+      }
+
+      await upload(files, ['**/*.map', '**/test'])
+
+      expect(aws.keys).toEqual(['app.js', 'lib/a.js'])
+    })
+
+    it('Should accept paths that start with `./` or end with `/`', async () => {
+      const files = {'app.js': '', 'fonts/a.woff2': '', 'index.html': ''}
+
+      await upload(files, ['./app.js', './fonts/'])
+
+      expect(aws.keys).toEqual(['index.html'])
+    })
+
+    it('Should accept names with special characters', async () => {
+      const files = {
+        '(old)/a.js': '',
+        '[id].html': '',
+        'i.html': '',
+        'index.html': ''
+      }
+
+      await upload(files, ['(old)', '[id].html'])
+
+      expect(aws.keys).toEqual(['i.html', 'index.html'])
+    })
+
+    it('Should upload everything without paths to exclude', async () => {
+      for (const exclude of [undefined, null, '', [], ['']]) {
+        aws.reset()
+        await upload({'app.js': '', 'lib/a.js': ''}, exclude)
+        expect(aws.keys).toEqual(['app.js', 'lib/a.js'])
+      }
+    })
+
+    it('Should not depend on the folder where the process runs', async () => {
+      const cwd = process.cwd()
+      // Here `docs` is a folder, and in the folder to upload it is a file
+      process.chdir(createFolder({'docs/index.html': ''}))
+
+      try {
+        await upload({docs: '', 'index.html': ''}, ['docs'])
+      } finally {
+        process.chdir(cwd)
+      }
+
+      expect(aws.keys).toEqual(['index.html'])
+    })
+
+    it('Should work when the folder is a pattern', async () => {
+      const folder = createFolder({'js/a.js': '', 'js/a.js.map': ''})
+
+      await s3FolderUpload(path.join(folder, 'j*'), credentials, {
+        exclude: '**/*.map'
+      })
+
+      expect(aws.uploads).toHaveLength(1)
+      expect(aws.keys[0]).toEndWith('js/a.js')
+    })
+
+    it.skipIf(process.platform !== 'win32')(
+      'Should accept the backslashes of Windows',
+      async () => {
+        await upload({'assets/fonts/a.woff2': '', 'index.html': ''}, [
+          'assets\\fonts'
+        ])
+
+        expect(aws.keys).toEqual(['index.html'])
+      }
+    )
   })
 
   describe('keys', () => {

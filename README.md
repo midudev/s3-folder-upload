@@ -55,7 +55,7 @@ https://my-bucket.s3.eu-west-1.amazonaws.com/assets/app.js
 npm install s3-folder-upload -D
 ```
 
-It is tested with Node.js 22, 24 and 26.
+It is tested with Node.js 22, 24 and 26, on Linux, macOS and Windows.
 
 ## CLI
 
@@ -71,6 +71,7 @@ s3-folder-upload <folder> [more folders] [options]
 | `--secretAccessKey`        | Your secret access key                                                                                               |
 | `--useIAMRoleCredentials`  | Let the AWS SDK find the credentials. See [Credentials](#credentials)                                                |
 | `--uploadFolder`           | Folder of the bucket to upload the files to. By default, the root                                                    |
+| `--exclude`                | File or folder that is not uploaded. Repeat it for each one. See [Exclude files](#exclude-files)                     |
 | `--ACL`                    | Who can access the files. Use `none` if your bucket has ACLs disabled. See [Bucket permissions](#bucket-permissions) |
 | `--useFoldersForFileTypes` | Group the files in folders by type. See [File types](#file-types)                                                    |
 | `--awsDistributionId`      | CloudFront distribution to invalidate. It needs `--awsInvalidationPath` too                                          |
@@ -128,6 +129,7 @@ If an upload fails, it prints the error and ends the process with the exit code 
 | ------------------------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `useFoldersForFileTypes` | `true` (`false` in the CLI)        | Group the files in folders by type. See [File types](#file-types)                                    |
 | `uploadFolder`           | The root of the bucket             | Folder of the bucket to upload the files to                                                          |
+| `exclude`                | Nothing                            | Files and folders that are not uploaded, as an array. See [Exclude files](#exclude-files)            |
 | `useIAMRoleCredentials`  | `false`                            | Let the AWS SDK find the credentials. See [Credentials](#credentials)                                |
 | `ACL`                    | `'public-read'`                    | Who can access the files. Use `'none'` to send no ACL. See [Bucket permissions](#bucket-permissions) |
 | `CacheControl`           | `'public, max-age=31536000'`       | `Cache-Control` header. The default is one year                                                      |
@@ -136,7 +138,32 @@ If an upload fails, it prints the error and ends the process with the exit code 
 
 `ACL`, `CacheControl`, `ContentEncoding` and `Expires` can also be set for each file, with `filesOptions`.
 
-`ContentEncoding`, `ACL: 'none'` and the `--ACL` option of the CLI need the version 2.4.0 or later.
+`exclude` needs the version 2.5.0 or later. `ContentEncoding`, `ACL: 'none'` and the `--ACL` option of the CLI need 2.4.0.
+
+### Exclude files
+
+`exclude` takes the paths of files and folders, read from the folder you upload, or patterns:
+
+```js
+const options = {
+  exclude: ['app.js', 'fonts', '**/*.map']
+}
+```
+
+In the CLI, repeat the option. Use quotes for the patterns, so your terminal does not expand them:
+
+```bash
+s3-folder-upload dist --exclude=app.js --exclude=fonts --exclude="**/*.map"
+```
+
+| To exclude                                | Use         |
+| ----------------------------------------- | ----------- |
+| `dist/app.js`, but not `dist/lib/app.js`  | `app.js`    |
+| The `dist/fonts` folder, with its content | `fonts`     |
+| Every `app.js`, also in the subfolders    | `**/app.js` |
+| Every source map                          | `**/*.map`  |
+
+Hidden files and folders, the ones that start with a dot, are never uploaded.
 
 ### Cache
 

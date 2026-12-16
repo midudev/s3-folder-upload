@@ -114,6 +114,47 @@ describe('CLI', () => {
     expect(aws.uploads[0].headers).not.toHaveProperty('x-amz-acl')
   })
 
+  it('Should exclude files and folders', async () => {
+    fs.mkdirSync(path.join(cwd, 'statics/fonts'))
+    fs.writeFileSync(path.join(cwd, 'statics/fonts/a.woff2'), '')
+
+    const one = await run(['statics', ...credentialsArgs, '--exclude=fonts'])
+    expect(one.code).toBe(0)
+    expect(aws.keys).toEqual(['app.css', 'app.js'])
+
+    aws.reset()
+    const several = await run([
+      'statics',
+      ...credentialsArgs,
+      '--exclude=fonts',
+      '--exclude=*.css'
+    ])
+    expect(several.code).toBe(0)
+    expect(aws.keys).toEqual(['app.js'])
+  })
+
+  it.skipIf(process.platform !== 'win32')(
+    'Should accept the paths of Windows (#17)',
+    async () => {
+      fs.mkdirSync(path.join(cwd, 'statics/js'))
+      fs.writeFileSync(path.join(cwd, 'statics/js/a.js'), '')
+
+      for (const folder of [
+        'statics',
+        '.\\statics',
+        '.\\statics\\',
+        './statics',
+        path.join(cwd, 'statics')
+      ]) {
+        aws.reset()
+        const {code} = await run([folder, ...credentialsArgs])
+
+        expect(code).toBe(0)
+        expect(aws.keys).toEqual(['app.css', 'app.js', 'js/a.js'])
+      }
+    }
+  )
+
   it('Should create a CloudFront invalidation', async () => {
     const {code} = await run([
       'statics',
