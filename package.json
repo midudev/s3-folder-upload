@@ -10,7 +10,8 @@
   "scripts": {
     "test": "mocha --file test/support/setup.js --recursive \"test/**/*Test.js\"",
     "release": "np --no-cleanup",
-    "lint": "sui-lint js"
+    "lint": "bun lint",
+    "format": "bun fmt"
   },
   "repository": {
     "type": "git",
@@ -30,18 +31,8 @@
   },
   "devDependencies": {
     "np": "6.2.0",
-    "@s-ui/lint": "3",
     "chai": "4",
     "mocha": "5",
     "sinon": "4"
-  },
-  "eslintConfig": {
-    "extends": [
-      "./node_modules/@s-ui/lint/eslintrc.js"
-    ]
-  },
-  "prettier": "./node_modules/@s-ui/lint/.prettierrc.js",
-  "stylelint": {
-    "extends": "./node_modules/@s-ui/lint/stylelint.config.js"
   }
 }

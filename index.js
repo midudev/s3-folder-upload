@@ -13,7 +13,7 @@ const DEFAULT_OPTIONS = {
   useIAMRoleCredentials: false
 }
 
-module.exports = function(
+module.exports = function (
   directoryToUpload = DEFAULT_DIRECTORY_NAME,
   credentials,
   options,
@@ -32,12 +32,11 @@ module.exports = function(
     processEnv: process.env
   })
 
-  const invalidationConfig = awsInvalidationParamenters.createInvalidationConfig(
-    {
+  const invalidationConfig =
+    awsInvalidationParamenters.createInvalidationConfig({
       invalidationData: invalidation,
       processArgs
-    }
-  )
+    })
 
   const directoryPath = path.resolve(directoryToUpload)
   log.info(`[config] Directory to upload:\n\t ${directoryPath}`)
