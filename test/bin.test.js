@@ -1,14 +1,23 @@
 const {spawn} = require('child_process')
 const fs = require('fs')
 const path = require('path')
-const expect = require('chai').expect
+const {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it
+} = require('bun:test')
 
 const {createFakeAws} = require('./support/fake-aws')
 const {createFolder, removeFolders} = require('./support/create-folder')
-const knownBug = require('./support/known-bug')
 
 const BIN = path.resolve(__dirname, '../bin/s3-folder-upload.js')
 const FAKE_AWS = path.resolve(__dirname, 'support/fake-aws.js')
+// The tests run in Bun, and the command in Node, as for who installs it
+const NODE = process.env.NODE_BINARY || Bun.which('node')
 
 const credentials = {
   accessKeyId: 'anAccessKeyId',
@@ -28,11 +37,10 @@ describe('CLI', () => {
   /** Runs the command, only with the given environment variables. */
   const run = (args, env = {}) =>
     new Promise((resolve, reject) => {
-      const child = spawn(
-        process.execPath,
-        ['--require', FAKE_AWS, BIN, ...args],
-        {cwd, env: Object.assign({FAKE_AWS_ENDPOINT: aws.endpoint}, env)}
-      )
+      const child = spawn(NODE, ['--require', FAKE_AWS, BIN, ...args], {
+        cwd,
+        env: Object.assign({FAKE_AWS_ENDPOINT: aws.endpoint}, env)
+      })
       let stdout = ''
       let stderr = ''
       child.stdout.on('data', data => (stdout += data))
@@ -44,8 +52,8 @@ describe('CLI', () => {
   const saveCredentials = file =>
     fs.writeFileSync(path.join(cwd, file), JSON.stringify(credentials))
 
-  before(() => aws.start())
-  after(() => aws.stop())
+  beforeAll(() => aws.start())
+  afterAll(() => aws.stop())
 
   beforeEach(() => {
     aws.reset()
@@ -56,12 +64,11 @@ describe('CLI', () => {
   it('Should upload the folder and print the URLs', async () => {
     const {code, stdout, stderr} = await run(['statics', ...credentialsArgs])
 
-    expect(stderr).to.equal('')
-    expect(code).to.equal(0)
-    expect(aws.keys).to.deep.equal(['app.css', 'app.js'])
-    expect(stdout)
-      .to.include(`${aws.endpoint}/a-bucket/app.css`)
-      .and.to.include(`${aws.endpoint}/a-bucket/app.js`)
+    expect(stderr).toBe('')
+    expect(code).toBe(0)
+    expect(aws.keys).toEqual(['app.css', 'app.js'])
+    expect(stdout).toContain(`${aws.endpoint}/a-bucket/app.css`)
+    expect(stdout).toContain(`${aws.endpoint}/a-bucket/app.js`)
   })
 
   it('Should upload several folders', async () => {
@@ -70,8 +77,8 @@ describe('CLI', () => {
 
     const {code} = await run(['statics', 'docs', ...credentialsArgs])
 
-    expect(code).to.equal(0)
-    expect(aws.keys).to.deep.equal(['app.css', 'app.js', 'index.html'])
+    expect(code).toBe(0)
+    expect(aws.keys).toEqual(['app.css', 'app.js', 'index.html'])
   })
 
   it('Should accept the options', async () => {
@@ -82,8 +89,8 @@ describe('CLI', () => {
       '--uploadFolder=v1'
     ])
 
-    expect(code).to.equal(0)
-    expect(aws.keys).to.deep.equal(['v1/css/app.css', 'v1/js/app.js'])
+    expect(code).toBe(0)
+    expect(aws.keys).toEqual(['v1/css/app.css', 'v1/js/app.js'])
   })
 
   it('Should create a CloudFront invalidation', async () => {
@@ -94,8 +101,8 @@ describe('CLI', () => {
       '--awsInvalidationPath=/*'
     ])
 
-    expect(code).to.equal(0)
-    expect(aws.invalidations).to.deep.equal([
+    expect(code).toBe(0)
+    expect(aws.invalidations).toEqual([
       {distribution: 'aDistributionId', paths: ['/*']}
     ])
   })
@@ -106,8 +113,8 @@ describe('CLI', () => {
 
       const {code} = await run(['statics'])
 
-      expect(code).to.equal(0)
-      expect(aws.uploads).to.have.lengthOf(2)
+      expect(code).toBe(0)
+      expect(aws.uploads).toHaveLength(2)
     })
 
     it('Should read the file of `AWS_CREDENTIALS_PATH`', async () => {
@@ -117,11 +124,11 @@ describe('CLI', () => {
         AWS_CREDENTIALS_PATH: path.join(cwd, 'production.json')
       })
 
-      expect(code).to.equal(0)
-      expect(aws.uploads).to.have.lengthOf(2)
+      expect(code).toBe(0)
+      expect(aws.uploads).toHaveLength(2)
     })
 
-    knownBug(
+    it.failing(
       'Should resolve `AWS_CREDENTIALS_PATH` from the current folder',
       async () => {
         saveCredentials('production.json')
@@ -130,7 +137,7 @@ describe('CLI', () => {
           AWS_CREDENTIALS_PATH: './production.json'
         })
 
-        expect(code).to.equal(0)
+        expect(code).toBe(0)
       }
     )
 
@@ -145,17 +152,17 @@ describe('CLI', () => {
         {AWS_ACCESS_KEY_ID: 'fromTheSdk', AWS_SECRET_ACCESS_KEY: 'aSecret'}
       )
 
-      expect(code).to.equal(0)
-      expect(aws.uploads).to.have.lengthOf(2)
-      expect(aws.uploads[0].headers.authorization).to.include('fromTheSdk/')
+      expect(code).toBe(0)
+      expect(aws.uploads).toHaveLength(2)
+      expect(aws.uploads[0].headers.authorization).toContain('fromTheSdk/')
     })
 
     it('Should fail without credentials', async () => {
       const {code, stderr} = await run(['statics'])
 
-      expect(code).to.equal(1)
-      expect(stderr).to.include('Invalid credentials')
-      expect(aws.uploads).to.deep.equal([])
+      expect(code).toBe(1)
+      expect(stderr).toContain('Invalid credentials')
+      expect(aws.uploads).toEqual([])
     })
   })
 
@@ -163,8 +170,8 @@ describe('CLI', () => {
     it('Should fail without a folder', async () => {
       const {code, stderr} = await run(credentialsArgs)
 
-      expect(code).to.equal(1)
-      expect(stderr).to.include('No directory to upload is defined')
+      expect(code).toBe(1)
+      expect(stderr).toContain('No directory to upload is defined')
     })
 
     it('Should fail if S3 rejects a file', async () => {
@@ -172,8 +179,8 @@ describe('CLI', () => {
 
       const {code, stderr} = await run(['statics', ...credentialsArgs])
 
-      expect(code).to.equal(1)
-      expect(stderr).to.include('AccessDenied')
+      expect(code).toBe(1)
+      expect(stderr).toContain('AccessDenied')
     })
   })
 })

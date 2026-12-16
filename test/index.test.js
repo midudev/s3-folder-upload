@@ -1,11 +1,18 @@
 const path = require('path')
-const expect = require('chai').expect
-const sinon = require('sinon')
+const {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  spyOn
+} = require('bun:test')
 
 const s3FolderUpload = require('../')
 const {createFakeAws, setEndpoint} = require('./support/fake-aws')
 const {createFolder, removeFolders} = require('./support/create-folder')
-const knownBug = require('./support/known-bug')
 
 const credentials = {
   accessKeyId: 'anAccessKeyId',
@@ -30,19 +37,18 @@ const rejection = promise =>
 describe('s3FolderUpload', () => {
   const aws = createFakeAws()
 
-  before(async () => {
+  beforeAll(async () => {
     await aws.start()
     setEndpoint(aws.endpoint)
   })
-  after(() => aws.stop())
+  afterAll(() => aws.stop())
 
   beforeEach(() => {
     aws.reset()
     // A failed upload ends the process, also when it is used as a library
-    sinon.stub(process, 'exit')
+    spyOn(process, 'exit').mockImplementation(() => {})
   })
   afterEach(() => {
-    process.exit.restore()
     removeFolders()
   })
 
@@ -57,11 +63,12 @@ describe('s3FolderUpload', () => {
         key,
         body: body.toString()
       }))
-      expect(uploads).to.have.deep.members([
-        {bucket: 'a-bucket', key: 'js/app.js', body: 'alert(1)'},
-        {bucket: 'a-bucket', key: 'css/app.css', body: 'a{}'}
+      uploads.sort((a, b) => a.key.localeCompare(b.key))
+      expect(uploads).toEqual([
+        {bucket: 'a-bucket', key: 'css/app.css', body: 'a{}'},
+        {bucket: 'a-bucket', key: 'js/app.js', body: 'alert(1)'}
       ])
-      expect(process.exit.called).to.equal(false)
+      expect(process.exit).not.toHaveBeenCalled()
     })
 
     it('Should not alter binary files', async () => {
@@ -69,15 +76,15 @@ describe('s3FolderUpload', () => {
 
       await s3FolderUpload(createFolder({'logo.png': image}), credentials)
 
-      expect(aws.uploads[0].body.equals(image)).to.equal(true)
+      expect(aws.uploads[0].body.equals(image)).toBe(true)
     })
 
     it('Should sign the requests with the given credentials', async () => {
       await s3FolderUpload(createFolder({'app.js': ''}), credentials)
 
-      expect(aws.uploads[0].headers.authorization)
-        .to.include('anAccessKeyId/')
-        .and.to.include('/eu-west-1/s3/')
+      const {authorization} = aws.uploads[0].headers
+      expect(authorization).toContain('anAccessKeyId/')
+      expect(authorization).toContain('/eu-west-1/s3/')
     })
 
     it('Should upload the files of the subfolders', async () => {
@@ -85,7 +92,7 @@ describe('s3FolderUpload', () => {
 
       await s3FolderUpload(folder, credentials, {useFoldersForFileTypes: false})
 
-      expect(aws.keys).to.deep.equal(['a/b/c.js', 'a/d.js'])
+      expect(aws.keys).toEqual(['a/b/c.js', 'a/d.js'])
     })
 
     it('Should not upload hidden files', async () => {
@@ -93,7 +100,7 @@ describe('s3FolderUpload', () => {
 
       await s3FolderUpload(folder, credentials)
 
-      expect(aws.keys).to.deep.equal(['js/app.js'])
+      expect(aws.keys).toEqual(['js/app.js'])
     })
 
     it('Should upload the `statics` folder by default', async () => {
@@ -107,7 +114,7 @@ describe('s3FolderUpload', () => {
         process.chdir(cwd)
       }
 
-      expect(aws.keys).to.deep.equal(['js/app.js'])
+      expect(aws.keys).toEqual(['js/app.js'])
     })
 
     it('Should upload at most 5 files at the same time', async () => {
@@ -117,8 +124,8 @@ describe('s3FolderUpload', () => {
 
       await s3FolderUpload(createFolder(files), credentials)
 
-      expect(aws.uploads).to.have.lengthOf(12)
-      expect(aws.maxInFlight).to.equal(5)
+      expect(aws.uploads).toHaveLength(12)
+      expect(aws.maxInFlight).toBe(5)
     })
 
     it('Should upload folders with parentheses (#24)', async () => {
@@ -126,7 +133,7 @@ describe('s3FolderUpload', () => {
 
       await s3FolderUpload(folder, credentials)
 
-      expect(aws.keys).to.deep.equal(['js/app.js'])
+      expect(aws.keys).toEqual(['js/app.js'])
     })
 
     it('Should accept a pattern, with the full path of the files', async () => {
@@ -136,7 +143,7 @@ describe('s3FolderUpload', () => {
         useFoldersForFileTypes: false
       })
 
-      expect(aws.keys).to.deep.equal([`${folder}/js/app.js`])
+      expect(aws.keys).toEqual([`${folder}/js/app.js`])
     })
 
     it('Should warn, but not fail, if the folder does not exist', async () => {
@@ -144,9 +151,9 @@ describe('s3FolderUpload', () => {
 
       await s3FolderUpload(folder, credentials)
 
-      expect(aws.uploads).to.deep.equal([])
-      expect(console.error.lastCall.args[1]).to.include(folder)
-      expect(process.exit.called).to.equal(false)
+      expect(aws.uploads).toEqual([])
+      expect(console.error.mock.lastCall[1]).toContain(folder)
+      expect(process.exit).not.toHaveBeenCalled()
     })
   })
 
@@ -165,7 +172,7 @@ describe('s3FolderUpload', () => {
     it('Should group the files by type by default', async () => {
       await s3FolderUpload(createFolder(files), credentials)
 
-      expect(aws.keys).to.deep.equal([
+      expect(aws.keys).toEqual([
         'css/app.css',
         'font/font.woff2',
         'html/index.html',
@@ -182,7 +189,7 @@ describe('s3FolderUpload', () => {
         useFoldersForFileTypes: false
       })
 
-      expect(aws.keys).to.deep.equal(Object.keys(files).sort())
+      expect(aws.keys).toEqual(Object.keys(files).sort())
     })
 
     it('Should upload to `uploadFolder`', async () => {
@@ -190,7 +197,7 @@ describe('s3FolderUpload', () => {
 
       await s3FolderUpload(folder, credentials, {uploadFolder: 'v1/web'})
 
-      expect(aws.keys).to.deep.equal(['v1/web/js/app.js'])
+      expect(aws.keys).toEqual(['v1/web/js/app.js'])
     })
   })
 
@@ -200,12 +207,12 @@ describe('s3FolderUpload', () => {
     it('Should send the default headers', async () => {
       await s3FolderUpload(createFolder({'app.js': ''}), credentials)
 
-      expect(headersOf('js/app.js')).to.include({
+      expect(headersOf('js/app.js')).toMatchObject({
         'cache-control': 'public, max-age=31536000',
         'content-type': 'application/javascript',
         'x-amz-acl': 'public-read'
       })
-      expect(headersOf('js/app.js')).to.not.have.property('content-encoding')
+      expect(headersOf('js/app.js')).not.toHaveProperty('content-encoding')
     })
 
     it('Should use the type of the original file for compressed files', async () => {
@@ -213,11 +220,11 @@ describe('s3FolderUpload', () => {
 
       await s3FolderUpload(folder, credentials)
 
-      expect(headersOf('css/app.css.br')).to.include({
+      expect(headersOf('css/app.css.br')).toMatchObject({
         'content-encoding': 'br',
         'content-type': 'text/css'
       })
-      expect(headersOf('js/app.js.gz')).to.include({
+      expect(headersOf('js/app.js.gz')).toMatchObject({
         'content-encoding': 'gzip',
         'content-type': 'application/javascript'
       })
@@ -230,11 +237,11 @@ describe('s3FolderUpload', () => {
         'app.js': {ContentEncoding: 'gzip'}
       })
 
-      expect(headersOf('js/app.js')).to.include({
+      expect(headersOf('js/app.js')).toMatchObject({
         'content-encoding': 'gzip',
         'content-type': 'application/javascript'
       })
-      expect(headersOf('html/index.html')).to.not.have.property(
+      expect(headersOf('html/index.html')).not.toHaveProperty(
         'content-encoding'
       )
     })
@@ -246,7 +253,7 @@ describe('s3FolderUpload', () => {
         Expires: new Date('2030-01-01T00:00:00Z')
       })
 
-      expect(headersOf('js/app.js')).to.include({
+      expect(headersOf('js/app.js')).toMatchObject({
         'cache-control': 'no-cache',
         expires: 'Tue, 01 Jan 2030 00:00:00 GMT',
         'x-amz-acl': 'private'
@@ -269,11 +276,11 @@ describe('s3FolderUpload', () => {
         filesOptions
       )
 
-      expect(headersOf('html/index.html')).to.include({
+      expect(headersOf('html/index.html')).toMatchObject({
         'cache-control': 'no-cache',
         'x-amz-acl': 'private'
       })
-      expect(headersOf('js/sub/app.js')).to.include({
+      expect(headersOf('js/sub/app.js')).toMatchObject({
         'cache-control': 'max-age=60',
         'x-amz-acl': 'public-read'
       })
@@ -284,7 +291,7 @@ describe('s3FolderUpload', () => {
 
       await s3FolderUpload(folder, credentials, {ACL: undefined})
 
-      expect(headersOf('js/app.js')['x-amz-acl']).to.equal('public-read')
+      expect(headersOf('js/app.js')['x-amz-acl']).toBe('public-read')
     })
 
     it('Should not send an ACL with `none` (#26)', async () => {
@@ -292,14 +299,14 @@ describe('s3FolderUpload', () => {
 
       await s3FolderUpload(folder, credentials, {ACL: 'none'})
 
-      expect(headersOf('js/app.js')).to.not.have.property('x-amz-acl')
+      expect(headersOf('js/app.js')).not.toHaveProperty('x-amz-acl')
     })
 
-    knownBug('Should expire in the future by default', async () => {
+    it.failing('Should expire in the future by default', async () => {
       await s3FolderUpload(createFolder({'app.js': ''}), credentials)
 
       const expires = new Date(headersOf('js/app.js').expires)
-      expect(expires.getTime()).to.be.above(Date.now())
+      expect(expires.getTime()).toBeGreaterThan(Date.now())
     })
   })
 
@@ -307,7 +314,7 @@ describe('s3FolderUpload', () => {
     it('Should not create it by default', async () => {
       await s3FolderUpload(createFolder({'app.js': ''}), credentials)
 
-      expect(aws.invalidations).to.deep.equal([])
+      expect(aws.invalidations).toEqual([])
     })
 
     it('Should create it when the files are uploaded', async () => {
@@ -315,8 +322,8 @@ describe('s3FolderUpload', () => {
 
       await s3FolderUpload(folder, credentials, {}, invalidation)
 
-      expect(aws.uploads).to.have.lengthOf(1)
-      expect(aws.invalidations).to.deep.equal([
+      expect(aws.uploads).toHaveLength(1)
+      expect(aws.invalidations).toEqual([
         {distribution: 'aDistributionId', paths: ['/js/*']}
       ])
     })
@@ -333,8 +340,8 @@ describe('s3FolderUpload', () => {
         )
       )
 
-      expect(err.code).to.equal('NoSuchDistribution')
-      expect(process.exit.calledWith(1)).to.equal(true)
+      expect(err.code).toBe('NoSuchDistribution')
+      expect(process.exit).toHaveBeenCalledWith(1)
     })
   })
 
@@ -351,9 +358,9 @@ describe('s3FolderUpload', () => {
         )
       )
 
-      expect(err.code).to.equal('AccessDenied')
-      expect(process.exit.calledWith(1)).to.equal(true)
-      expect(aws.invalidations).to.deep.equal([])
+      expect(err.code).toBe('AccessDenied')
+      expect(process.exit).toHaveBeenCalledWith(1)
+      expect(aws.invalidations).toEqual([])
     })
   })
 })

@@ -1,4 +1,4 @@
-const expect = require('chai').expect
+const {describe, expect, it} = require('bun:test')
 
 const awsInvalidationParameters = require('../../lib/aws-invalidation-parameters')
 
@@ -12,7 +12,7 @@ describe('AWS Invalidation Parameters', () => {
       const check = awsInvalidationParameters.checkInvalidationConfig({
         invalidation: givenInvalidation
       })
-      expect(check, 'The check should be satisfied').to.be.true
+      expect(check, 'The check should be satisfied').toBe(true)
     })
     it('Should return false if given args are incomplete', () => {
       const givenInvalidation = {
@@ -21,11 +21,11 @@ describe('AWS Invalidation Parameters', () => {
       const check = awsInvalidationParameters.checkInvalidationConfig({
         invalidation: givenInvalidation
       })
-      expect(check, 'The check should not be satisfied').to.be.false
+      expect(check, 'The check should not be satisfied').toBe(false)
     })
     it('Should return false no args are given', () => {
       const check = awsInvalidationParameters.checkInvalidationConfig()
-      expect(check, 'The check should not be satisfied').to.be.false
+      expect(check, 'The check should not be satisfied').toBe(false)
     })
   })
   describe('createInvalidationConfig method', () => {
@@ -45,7 +45,7 @@ describe('AWS Invalidation Parameters', () => {
       expect(
         invalidation,
         'The invalidation data should be taken from given data object'
-      ).to.deep.equal(givenInvalidationData)
+      ).toEqual(givenInvalidationData)
     })
     it('Should return data from process args if invalidation data is incomplete', () => {
       const givenInvalidationData = {}
@@ -66,7 +66,7 @@ describe('AWS Invalidation Parameters', () => {
       expect(
         invalidation,
         'The invalidation data should be extracted from process args'
-      ).to.deep.equal(expectedInvalidation)
+      ).toEqual(expectedInvalidation)
     })
     it('Should return undefined if no valid data is given', () => {
       const givenInvalidationData = {}
@@ -75,8 +75,10 @@ describe('AWS Invalidation Parameters', () => {
         invalidationData: givenInvalidationData,
         processArgs: givenProcessArgs
       })
-      expect(invalidation, 'The invalidation data should be undefined').to
-        .undefined
+      expect(
+        invalidation,
+        'The invalidation data should be undefined'
+      ).toBeUndefined()
     })
   })
 })

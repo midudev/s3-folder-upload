@@ -8,10 +8,10 @@
     "s3-folder-upload": "./bin/s3-folder-upload.js"
   },
   "scripts": {
-    "test": "mocha --file test/support/setup.js --recursive \"test/**/*Test.js\"",
-    "release": "np --no-cleanup",
+    "test": "bun test",
     "lint": "bun lint",
-    "format": "bun fmt"
+    "format": "bun fmt",
+    "release": "bunx np --no-cleanup"
   },
   "repository": {
     "type": "git",
@@ -23,16 +23,8 @@
   },
   "homepage": "https://github.com/miduga/s3-folder-upload/#readme",
   "dependencies": {
-    "async": "3.2.0",
-    "aws-sdk": "2.647.0",
-    "globby": "10.0.1",
-    "log-update": "3.3.0",
-    "minimist": "1.2.5"
-  },
-  "devDependencies": {
-    "np": "6.2.0",
-    "chai": "4",
-    "mocha": "5",
-    "sinon": "4"
+    "aws-sdk": "2.1693.0",
+    "globby": "11.1.0",
+    "minimist": "1.2.8"
   }
 }

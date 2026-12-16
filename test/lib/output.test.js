@@ -1,8 +1,6 @@
 const {spawnSync} = require('child_process')
 const path = require('path')
-const expect = require('chai').expect
-
-const knownBug = require('../support/known-bug')
+const {describe, expect, it} = require('bun:test')
 
 const OUTPUT = path.resolve(__dirname, '../../lib/output.js')
 
@@ -26,15 +24,14 @@ const LOG_ALL = `
 
 describe('Output', () => {
   const expectAll = ({stdout, stderr}) => {
-    expect(stdout)
-      .to.include('anInfo')
-      .and.to.include('aSuccess')
-      .and.to.include('aProgress')
-    expect(stderr).to.include('anError')
+    expect(stdout).toContain('anInfo')
+    expect(stdout).toContain('aSuccess')
+    expect(stdout).toContain('aProgress')
+    expect(stderr).toContain('anError')
   }
   const expectOnlyErrors = ({stdout, stderr}) => {
-    expect(stdout).to.equal('')
-    expect(stderr).to.include('anError')
+    expect(stdout).toBe('')
+    expect(stderr).toContain('anError')
   }
 
   it('Should log everything by default', () => {
@@ -58,14 +55,14 @@ describe('Output', () => {
     )
   })
 
-  knownBug('Should log nothing with `none`', () => {
+  it.failing('Should log nothing with `none`', () => {
     const {stdout, stderr} = run(LOG_ALL, {S3_FOLDER_UPLOAD_LOG: 'none'})
 
-    expect(stdout + stderr).to.equal('')
+    expect(stdout + stderr).toBe('')
   })
 
   it('Should end the process only if an error asks for it', () => {
-    expect(run(`log.error('anError')`).status).to.equal(0)
-    expect(run(`log.error('anError', true)`).status).to.equal(1)
+    expect(run(`log.error('anError')`).status).toBe(0)
+    expect(run(`log.error('anError', true)`).status).toBe(1)
   })
 })

@@ -5,3 +5,5 @@ trailingComma = "none"
 bracketSpacing = false
 arrowParens = "avoid"
 
+[test]
+preload = ["./test/support/setup.js"]
