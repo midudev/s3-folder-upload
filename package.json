@@ -8,7 +8,7 @@
     "s3-folder-upload": "./bin/s3-folder-upload.js"
   },
   "scripts": {
-    "test": "mocha --recursive \"test/**/*Test.js\"",
+    "test": "mocha --file test/support/setup.js --recursive \"test/**/*Test.js\"",
     "release": "np --no-cleanup",
     "lint": "sui-lint js"
   },
