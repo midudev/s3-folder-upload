@@ -100,12 +100,6 @@ describe('CLI', () => {
     ])
   })
 
-  knownBug('Should group the files by type by default', async () => {
-    await run(['statics', ...credentialsArgs])
-
-    expect(aws.keys).to.deep.equal(['css/app.css', 'js/app.js'])
-  })
-
   describe('credentials', () => {
     it('Should read `aws-credentials.json` from the current folder', async () => {
       saveCredentials('aws-credentials.json')

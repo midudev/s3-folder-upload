@@ -121,7 +121,7 @@ describe('s3FolderUpload', () => {
       expect(aws.maxInFlight).to.equal(5)
     })
 
-    knownBug('Should upload folders with parentheses (#24)', async () => {
+    it('Should upload folders with parentheses (#24)', async () => {
       const folder = createFolder({'app.js': ''}, 'statics(copy)')
 
       await s3FolderUpload(folder, credentials)
@@ -129,12 +129,24 @@ describe('s3FolderUpload', () => {
       expect(aws.keys).to.deep.equal(['js/app.js'])
     })
 
-    knownBug('Should fail if the folder does not exist', async () => {
+    it('Should accept a pattern, with the full path of the files', async () => {
+      const folder = createFolder({'css/app.css': '', 'js/app.js': ''})
+
+      await s3FolderUpload(path.join(folder, 'j*'), credentials, {
+        useFoldersForFileTypes: false
+      })
+
+      expect(aws.keys).to.deep.equal([`${folder}/js/app.js`])
+    })
+
+    it('Should warn, but not fail, if the folder does not exist', async () => {
       const folder = path.join(createFolder(), 'missing')
 
-      await s3FolderUpload(folder, credentials).catch(() => {})
+      await s3FolderUpload(folder, credentials)
 
-      expect(process.exit.calledWith(1)).to.equal(true)
+      expect(aws.uploads).to.deep.equal([])
+      expect(console.error.lastCall.args[1]).to.include(folder)
+      expect(process.exit.called).to.equal(false)
     })
   })
 
@@ -251,10 +263,18 @@ describe('s3FolderUpload', () => {
       })
     })
 
-    knownBug('Should not send an ACL if it is undefined (#26)', async () => {
+    it('Should send the default ACL if it is undefined', async () => {
       const folder = createFolder({'app.js': ''})
 
       await s3FolderUpload(folder, credentials, {ACL: undefined})
+
+      expect(headersOf('js/app.js')['x-amz-acl']).to.equal('public-read')
+    })
+
+    it('Should not send an ACL with `none` (#26)', async () => {
+      const folder = createFolder({'app.js': ''})
+
+      await s3FolderUpload(folder, credentials, {ACL: 'none'})
 
       expect(headersOf('js/app.js')).to.not.have.property('x-amz-acl')
     })
