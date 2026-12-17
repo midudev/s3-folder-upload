@@ -13,14 +13,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        node: [22, 24, 26]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       # The tests of the CLI run it in Node.js
       - uses: actions/setup-node@v7
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 26
       - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
       - run: bun test

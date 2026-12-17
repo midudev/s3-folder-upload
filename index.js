@@ -1,11 +1,14 @@
-'use strict'
+import path from 'node:path'
 
-const argsParser = require('minimist')
-const path = require('path')
-const log = require('./lib/output')
-const uploadDirectory = require('./lib/upload-directory')
-const awsCredentials = require('./lib/aws-credentials')
-const awsInvalidationParamenters = require('./lib/aws-invalidation-parameters')
+import {
+  checkCredentialsConfig,
+  createCredentials
+} from './lib/aws-credentials.js'
+import {createInvalidationConfig} from './lib/aws-invalidation-parameters.js'
+import {INVALID_CREDENTIALS} from './lib/errors.js'
+import log from './lib/output.js'
+import {parseArgs} from './lib/parse-args.js'
+import {uploadDirectory} from './lib/upload-directory.js'
 
 const DEFAULT_DIRECTORY_NAME = 'statics'
 const DEFAULT_OPTIONS = {
@@ -13,39 +16,45 @@ const DEFAULT_OPTIONS = {
   useIAMRoleCredentials: false
 }
 
-module.exports = function (
+// It is not `async` because it throws, instead of rejecting, without valid credentials
+const s3FolderUpload = (
   directoryToUpload = DEFAULT_DIRECTORY_NAME,
   credentials,
   options,
   invalidation,
   filesOptions
-) {
-  // initialize options object with defaults and parameters
-  options = Object.assign({}, DEFAULT_OPTIONS, options)
+) => {
+  options = {...DEFAULT_OPTIONS, ...options}
   const {useIAMRoleCredentials} = options
-  const processArgs = argsParser(process.argv.slice(2))
-  // create credentials according from the object passed and
-  const awsCredentialsSanitized = awsCredentials.createCredentials({
+  const processArgs = parseArgs(process.argv.slice(2))
+
+  credentials = createCredentials({
     useIAMRoleCredentials,
     processArgs,
     credentialsData: credentials,
     processEnv: process.env
   })
+  if (!checkCredentialsConfig({credentials, useIAMRoleCredentials})) {
+    throw new Error(INVALID_CREDENTIALS)
+  }
 
-  const invalidationConfig =
-    awsInvalidationParamenters.createInvalidationConfig({
-      invalidationData: invalidation,
-      processArgs
-    })
+  invalidation = createInvalidationConfig({
+    invalidationData: invalidation,
+    processArgs
+  })
 
   const directoryPath = path.resolve(directoryToUpload)
   log.info(`[config] Directory to upload:\n\t ${directoryPath}`)
 
-  return uploadDirectory(
+  return uploadDirectory({
     directoryPath,
-    awsCredentialsSanitized,
+    credentials,
     options,
-    invalidationConfig,
+    invalidation,
     filesOptions
-  )
+  })
 }
+
+export default s3FolderUpload
+// With this name, `require('s3-folder-upload')` returns the function
+export {s3FolderUpload as 'module.exports'}

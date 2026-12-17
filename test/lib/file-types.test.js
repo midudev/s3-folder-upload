@@ -1,8 +1,6 @@
-const {describe, expect, it} = require('bun:test')
+import {describe, expect, it} from 'bun:test'
 
-const getContentEncoding = require('../../lib/get-content-encoding')
-const getContentType = require('../../lib/get-content-type')
-const getDirectoryPrefix = require('../../lib/get-directory-prefix')
+import {getFileType} from '../../lib/file-types.js'
 
 const FILE_TYPES = [
   // extension, content type, folder
@@ -25,27 +23,46 @@ const FILE_TYPES = [
 ]
 
 describe('File types', () => {
-  FILE_TYPES.forEach(([extension, contentType, folder]) => {
-    it(`Should upload ${extension} files as ${contentType} to ${folder}`, () => {
-      expect(getContentType(extension)).toBe(contentType)
-      expect(getDirectoryPrefix(extension)).toBe(folder)
-    })
-  })
+  it.each(FILE_TYPES)(
+    'Should upload %s files as %s to %s',
+    (extension, contentType, folder) => {
+      expect(getFileType(`lib/file.min.${extension}`)).toEqual({
+        contentEncoding: undefined,
+        contentType,
+        folder
+      })
+    }
+  )
 
   it('Should upload jpg and jpeg files to img', () => {
-    expect(getDirectoryPrefix('jpg')).toBe('img')
-    expect(getDirectoryPrefix('jpeg')).toBe('img')
+    expect(getFileType('photo.jpg').folder).toBe('img')
+    expect(getFileType('photo.jpeg').folder).toBe('img')
   })
 
   it.failing('Should upload jpg and jpeg files as image/jpeg', () => {
-    expect(getContentType('jpg')).toBe('image/jpeg')
-    expect(getContentType('jpeg')).toBe('image/jpeg')
+    expect(getFileType('photo.jpg').contentType).toBe('image/jpeg')
+    expect(getFileType('photo.jpeg').contentType).toBe('image/jpeg')
   })
 
-  it('Should know the encoding of compressed files', () => {
-    expect(getContentEncoding('br')).toBe('br')
-    expect(getContentEncoding('gz')).toBe('gzip')
-    expect(getContentEncoding('gzip')).toBe('gzip')
-    expect(getContentEncoding('js')).toBe(undefined)
+  it.each([
+    ['file.css.br', 'br'],
+    ['file.css.gz', 'gzip'],
+    ['file.css.gzip', 'gzip']
+  ])('Should use the previous extension of %s', (file, contentEncoding) => {
+    expect(getFileType(file)).toEqual({
+      contentEncoding,
+      contentType: 'text/css',
+      folder: 'css'
+    })
   })
+
+  it.each(['LICENSE', 'constructor', 'a.b/LICENSE', 'file.gz'])(
+    'Should not know the type of %s',
+    file => {
+      expect(getFileType(file)).toMatchObject({
+        contentType: 'application/octet-stream',
+        folder: 'other'
+      })
+    }
+  )
 })

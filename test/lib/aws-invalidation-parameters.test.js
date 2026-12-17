@@ -1,6 +1,6 @@
-const {describe, expect, it} = require('bun:test')
+import {describe, expect, it} from 'bun:test'
 
-const awsInvalidationParameters = require('../../lib/aws-invalidation-parameters')
+import * as awsInvalidationParameters from '../../lib/aws-invalidation-parameters.js'
 
 describe('AWS Invalidation Parameters', () => {
   describe('checkInvalidationConfig method', () => {

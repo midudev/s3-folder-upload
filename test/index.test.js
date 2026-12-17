@@ -1,5 +1,6 @@
-const path = require('path')
-const {
+import fs from 'node:fs'
+import path from 'node:path'
+import {
   afterAll,
   afterEach,
   beforeAll,
@@ -8,11 +9,11 @@ const {
   expect,
   it,
   spyOn
-} = require('bun:test')
+} from 'bun:test'
 
-const s3FolderUpload = require('../')
-const {createFakeAws, setEndpoint} = require('./support/fake-aws')
-const {createFolder, removeFolders} = require('./support/create-folder')
+import s3FolderUpload from '../index.js'
+import {createFolder, removeFolders} from './support/create-folder.js'
+import {createFakeAws, redirectAws, restoreAws} from './support/fake-aws.js'
 
 const credentials = {
   accessKeyId: 'anAccessKeyId',
@@ -39,9 +40,12 @@ describe('s3FolderUpload', () => {
 
   beforeAll(async () => {
     await aws.start()
-    setEndpoint(aws.endpoint)
+    redirectAws(aws.port)
   })
-  afterAll(() => aws.stop())
+  afterAll(() => {
+    restoreAws()
+    return aws.stop()
+  })
 
   beforeEach(() => {
     aws.reset()
@@ -128,6 +132,26 @@ describe('s3FolderUpload', () => {
       expect(aws.maxInFlight).toBe(5)
     })
 
+    it.skipIf(process.platform === 'win32')(
+      'Should follow the links, except the broken ones',
+      async () => {
+        const folder = createFolder({'app.js': ''})
+        const other = createFolder({'lib/a.js': ''})
+        fs.symlinkSync(other, path.join(folder, 'other'))
+        fs.symlinkSync(
+          path.join(other, 'lib/a.js'),
+          path.join(folder, 'link.js')
+        )
+        fs.symlinkSync('missing', path.join(folder, 'broken.js'))
+
+        await s3FolderUpload(folder, credentials, {
+          useFoldersForFileTypes: false
+        })
+
+        expect(aws.keys).toEqual(['app.js', 'link.js', 'other/lib/a.js'])
+      }
+    )
+
     it('Should upload folders with parentheses (#24)', async () => {
       const folder = createFolder({'app.js': ''}, 'statics(copy)')
 
@@ -147,6 +171,17 @@ describe('s3FolderUpload', () => {
       expect(aws.keys).toEqual([
         `${folder.split(path.sep).join('/')}/js/app.js`
       ])
+    })
+
+    it('Should fail if it is a file', async () => {
+      const folder = createFolder({'app.js': ''})
+
+      const err = await rejection(
+        s3FolderUpload(path.join(folder, 'app.js'), credentials)
+      )
+
+      expect(err.message).toContain('Cannot read directory')
+      expect(process.exit).toHaveBeenCalledWith(1)
     })
 
     it('Should warn, but not fail, if the folder does not exist', async () => {
@@ -283,6 +318,46 @@ describe('s3FolderUpload', () => {
         expect(aws.keys).toEqual(['index.html'])
       }
     )
+  })
+
+  describe('credentials', () => {
+    it('Should throw, instead of rejecting, if they are not valid', () => {
+      const folder = createFolder()
+
+      expect(() => s3FolderUpload(folder, {bucket: 'a-bucket'})).toThrow(
+        'Invalid credentials'
+      )
+      expect(() =>
+        s3FolderUpload(
+          folder,
+          {bucket: 'a-bucket'},
+          {useIAMRoleCredentials: true}
+        )
+      ).toThrow('Invalid credentials')
+    })
+
+    it('Should send the session token', async () => {
+      await s3FolderUpload(
+        createFolder({'app.js': ''}),
+        {...credentials, sessionToken: 'aSessionToken'},
+        {},
+        invalidation
+      )
+
+      expect(
+        aws.requests.map(({headers}) => headers['x-amz-security-token'])
+      ).toEqual(['aSessionToken', 'aSessionToken'])
+    })
+
+    it('Should accept the endpoint of other services', async () => {
+      await s3FolderUpload(createFolder({'app.js': ''}), {
+        ...credentials,
+        endpoint: aws.endpoint,
+        s3ForcePathStyle: true
+      })
+
+      expect(aws.requests[0].path).toBe('/a-bucket/js/app.js')
+    })
   })
 
   describe('keys', () => {
@@ -428,6 +503,32 @@ describe('s3FolderUpload', () => {
       await s3FolderUpload(folder, credentials, {ACL: 'none'})
 
       expect(headersOf('js/app.js')).not.toHaveProperty('x-amz-acl')
+    })
+
+    it('Should accept `Expires` as a date, a text or the seconds', async () => {
+      const files = {'date.js': '', 'seconds.js': '', 'text.js': ''}
+      const date = new Date('2030-01-01T00:00:00Z')
+
+      await s3FolderUpload(createFolder(files), credentials, {}, undefined, {
+        'date.js': {Expires: date},
+        'seconds.js': {Expires: date.getTime() / 1000},
+        'text.js': {Expires: '2030-01-01T00:00:00Z'}
+      })
+
+      for (const key of aws.keys) {
+        expect(headersOf(key).expires).toBe('Tue, 01 Jan 2030 00:00:00 GMT')
+      }
+    })
+
+    it('Should fail if `Expires` is not a date', async () => {
+      const err = await rejection(
+        s3FolderUpload(createFolder({'app.js': ''}), credentials, {
+          Expires: 'tomorrow'
+        })
+      )
+
+      expect(err.message).toContain('tomorrow')
+      expect(aws.uploads).toEqual([])
     })
 
     it.failing('Should expire in the future by default', async () => {

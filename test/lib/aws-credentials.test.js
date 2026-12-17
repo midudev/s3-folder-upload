@@ -1,7 +1,8 @@
-const {describe, expect, it} = require('bun:test')
+import {describe, expect, it} from 'bun:test'
 
-const errors = require('../../lib/errors')
-const awsCredentials = require('../../lib/aws-credentials')
+import * as awsCredentials from '../../lib/aws-credentials.js'
+import {INVALID_CREDENTIALS} from '../../lib/errors.js'
+import expectedCredentials from '../resources/valid-aws-credentials.json'
 
 describe('AWS Credentials', () => {
   describe('checkCredentialsConfig method', () => {
@@ -88,8 +89,6 @@ describe('AWS Credentials', () => {
         processEnv: givenProcessEnv
       })
 
-      const expectedCredentials = require('../resources/valid-aws-credentials.json')
-
       expect(
         credentials,
         'The credentials data should be extracted from process env'
@@ -112,7 +111,7 @@ describe('AWS Credentials', () => {
             processEnv: givenProcessEnv
           }),
         'The credentials creation should throw an error'
-      ).toThrow(errors.INVALID_CREDENTIALS)
+      ).toThrow(INVALID_CREDENTIALS)
     })
     it('Should throw an invalid credentials error if credentials data is sent with all the keys but not all the values', () => {
       const givenCredentialsData = {
@@ -127,7 +126,7 @@ describe('AWS Credentials', () => {
             credentialsData: givenCredentialsData
           }),
         'The credentials creation should throw an error'
-      ).toThrow(errors.INVALID_CREDENTIALS)
+      ).toThrow(INVALID_CREDENTIALS)
     })
 
     it('Should create an undefined credentials when useIAMRoleCredentials is provided', () => {

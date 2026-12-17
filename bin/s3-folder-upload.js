@@ -1,24 +1,19 @@
 #!/usr/bin/env node
 
-'use strict'
-
-const s3FolderUpload = require('../')
-const buildParameters = require('../lib/build-cli-parameters')
-const log = require('../lib/output')
+import s3FolderUpload from '../index.js'
+import {buildParameters} from '../lib/build-cli-parameters.js'
+import log from '../lib/output.js'
 
 try {
-  const parameters = buildParameters({
+  const {directories, credentials, options, invalidation} = buildParameters({
     args: process.argv.slice(2),
     env: process.env
   })
-  parameters.directories.forEach(directory =>
-    s3FolderUpload(
-      directory,
-      parameters.credentials,
-      parameters.options,
-      parameters.invalidation
+  await Promise.all(
+    directories.map(directory =>
+      s3FolderUpload(directory, credentials, options, invalidation)
     )
   )
-} catch (e) {
-  log.error('[error] ' + e.message, true)
+} catch (err) {
+  log.error(`[error] ${err.message}`, true)
 }

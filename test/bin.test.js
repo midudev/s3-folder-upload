@@ -1,7 +1,8 @@
-const {spawn} = require('child_process')
-const fs = require('fs')
-const path = require('path')
-const {
+import {spawn} from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import {pathToFileURL} from 'node:url'
+import {
   afterAll,
   afterEach,
   beforeAll,
@@ -9,13 +10,14 @@ const {
   describe,
   expect,
   it
-} = require('bun:test')
+} from 'bun:test'
 
-const {createFakeAws} = require('./support/fake-aws')
-const {createFolder, removeFolders} = require('./support/create-folder')
+import {createFolder, removeFolders} from './support/create-folder.js'
+import {createFakeAws} from './support/fake-aws.js'
 
-const BIN = path.resolve(__dirname, '../bin/s3-folder-upload.js')
-const FAKE_AWS = path.resolve(__dirname, 'support/fake-aws.js')
+const ROOT = path.resolve(import.meta.dirname, '..')
+const BIN = path.join(ROOT, 'bin/s3-folder-upload.js')
+const FAKE_AWS = new URL('support/fake-aws.js', import.meta.url).href
 // The tests run in Bun, and the command in Node, as for who installs it
 const NODE = process.env.NODE_BINARY || Bun.which('node')
 
@@ -34,12 +36,13 @@ describe('CLI', () => {
   // The folder where the command runs. It has a `statics` folder.
   let cwd
 
-  /** Runs the command, only with the given environment variables. */
-  const run = (args, env = {}) =>
+  /** Runs Node, only with the given environment variables. */
+  const runNode = (args, env = {}) =>
     new Promise((resolve, reject) => {
-      const child = spawn(NODE, ['--require', FAKE_AWS, BIN, ...args], {
+      const child = spawn(NODE, ['--import', FAKE_AWS, ...args], {
         cwd,
-        env: Object.assign({FAKE_AWS_ENDPOINT: aws.endpoint}, env)
+        // Without `HOME`, it would read the profiles of who runs the tests
+        env: {FAKE_AWS_PORT: aws.port, HOME: cwd, ...env}
       })
       let stdout = ''
       let stderr = ''
@@ -48,6 +51,8 @@ describe('CLI', () => {
       child.on('error', reject)
       child.on('close', code => resolve({code, stdout, stderr}))
     })
+
+  const run = (args, env) => runNode([BIN, ...args], env)
 
   const saveCredentials = file =>
     fs.writeFileSync(path.join(cwd, file), JSON.stringify(credentials))
@@ -67,8 +72,12 @@ describe('CLI', () => {
     expect(stderr).toBe('')
     expect(code).toBe(0)
     expect(aws.keys).toEqual(['app.css', 'app.js'])
-    expect(stdout).toContain(`${aws.endpoint}/a-bucket/app.css`)
-    expect(stdout).toContain(`${aws.endpoint}/a-bucket/app.js`)
+    expect(stdout).toContain(
+      `https://a-bucket.s3.eu-west-1.amazonaws.com/app.css`
+    )
+    expect(stdout).toContain(
+      `https://a-bucket.s3.eu-west-1.amazonaws.com/app.js`
+    )
   })
 
   it('Should upload several folders', async () => {
@@ -190,20 +199,30 @@ describe('CLI', () => {
       expect(aws.uploads).toHaveLength(2)
     })
 
-    it.failing(
-      'Should resolve `AWS_CREDENTIALS_PATH` from the current folder',
-      async () => {
-        saveCredentials('production.json')
+    it('Should resolve `AWS_CREDENTIALS_PATH` from the current folder', async () => {
+      saveCredentials('production.json')
 
-        const {code} = await run(['statics'], {
-          AWS_CREDENTIALS_PATH: './production.json'
-        })
+      for (const file of ['production.json', './production.json']) {
+        const {code} = await run(['statics'], {AWS_CREDENTIALS_PATH: file})
 
         expect(code).toBe(0)
       }
-    )
+    })
 
-    it('Should leave them to the SDK with `useIAMRoleCredentials`', async () => {
+    it('Should accept a JavaScript file', async () => {
+      fs.writeFileSync(
+        path.join(cwd, 'credentials.cjs'),
+        `module.exports = ${JSON.stringify(credentials)}`
+      )
+
+      const {code} = await run(['statics'], {
+        AWS_CREDENTIALS_PATH: 'credentials.cjs'
+      })
+
+      expect(code).toBe(0)
+    })
+
+    it('Should find them with `useIAMRoleCredentials`', async () => {
       const {code} = await run(
         [
           'statics',
@@ -211,12 +230,35 @@ describe('CLI', () => {
           '--bucket=a-bucket',
           '--region=eu-west-1'
         ],
-        {AWS_ACCESS_KEY_ID: 'fromTheSdk', AWS_SECRET_ACCESS_KEY: 'aSecret'}
+        {AWS_ACCESS_KEY_ID: 'fromTheEnv', AWS_SECRET_ACCESS_KEY: 'aSecret'}
       )
 
       expect(code).toBe(0)
       expect(aws.uploads).toHaveLength(2)
-      expect(aws.uploads[0].headers.authorization).toContain('fromTheSdk/')
+      expect(aws.uploads[0].headers.authorization).toContain('fromTheEnv/')
+    })
+
+    it('Should say why it did not find them', async () => {
+      fs.mkdirSync(path.join(cwd, '.aws'))
+      fs.writeFileSync(
+        path.join(cwd, '.aws/config'),
+        '[default]\nrole_arn = aRole\nsource_profile = missing'
+      )
+
+      const {code, stderr} = await run(
+        [
+          'statics',
+          '--useIAMRoleCredentials',
+          '--bucket=a-bucket',
+          '--region=eu-west-1'
+        ],
+        {AWS_EC2_METADATA_DISABLED: 'true'}
+      )
+
+      expect(code).toBe(1)
+      expect(stderr).toContain('No AWS credentials were found')
+      expect(stderr).toContain('The `source_profile` of default')
+      expect(aws.uploads).toEqual([])
     })
 
     it('Should fail without credentials', async () => {
@@ -243,6 +285,37 @@ describe('CLI', () => {
 
       expect(code).toBe(1)
       expect(stderr).toContain('AccessDenied')
+    })
+  })
+
+  describe('library', () => {
+    const script = `s3FolderUpload('statics', ${JSON.stringify(credentials)})
+      .then(() => console.log('uploaded'))`
+
+    it('Should work with `require`', async () => {
+      const {stdout, stderr} = await runNode([
+        '--input-type=commonjs',
+        '--eval',
+        `const s3FolderUpload = require(${JSON.stringify(ROOT)}); ${script}`
+      ])
+
+      expect(stderr).toBe('')
+      expect(stdout).toContain('uploaded')
+      expect(aws.keys).toEqual(['css/app.css', 'js/app.js'])
+    })
+
+    it('Should work with `import`', async () => {
+      const url = pathToFileURL(path.join(ROOT, 'index.js')).href
+
+      const {stdout, stderr} = await runNode([
+        '--input-type=module',
+        '--eval',
+        `import s3FolderUpload from '${url}'; ${script}`
+      ])
+
+      expect(stderr).toBe('')
+      expect(stdout).toContain('uploaded')
+      expect(aws.keys).toEqual(['css/app.css', 'js/app.js'])
     })
   })
 })

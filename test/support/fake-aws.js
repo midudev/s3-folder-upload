@@ -1,61 +1,41 @@
-'use strict'
+// Local HTTP server that answers like AWS, so the tests need neither credentials nor network.
 
-// Local HTTP server that answers like S3 and CloudFront, so the tests run the real
-// AWS SDK without credentials or network. This is the only file that knows the SDK.
+import http from 'node:http'
+import https from 'node:https'
 
-const http = require('http')
-const AWS = require('aws-sdk')
+const HOSTS = {
+  cloudfront: /^cloudfront\./,
+  oidc: /^oidc\./,
+  sso: /^portal\.sso\./,
+  sts: /^sts\./
+}
 
-const INVALIDATION_PATH = /^\/[\d-]+\/distribution\/([^/]+)\/invalidation$/
+const getService = host =>
+  Object.keys(HOSTS).find(service => HOSTS[service].test(host)) ?? 's3'
 
-const createFakeAws = () => {
-  let uploads, invalidations, failure, inFlight, maxInFlight, delay
+const RESPONSES = {
+  cloudfront: {
+    status: 201,
+    body: '<Invalidation><Id>anInvalidationId</Id></Invalidation>'
+  },
+  s3: {status: 200, body: ''}
+}
+
+export const createFakeAws = () => {
+  let requests, handler, inFlight, maxInFlight, delay
 
   const reset = () => {
-    uploads = []
-    invalidations = []
-    failure = undefined
+    requests = []
+    handler = undefined
     inFlight = 0
     maxInFlight = 0
     delay = 0
   }
   reset()
 
-  const respond = (req, res, body) => {
-    const pathname = decodeURIComponent(req.url.split('?')[0])
-    const service = INVALIDATION_PATH.test(pathname) ? 'cloudfront' : 's3'
-
-    if (failure && failure.service === service) {
-      res.writeHead(failure.status, {'Content-Type': 'application/xml'})
-      return res.end(
-        `<Error><Code>${failure.code}</Code><Message>${failure.code}</Message></Error>`
-      )
-    }
-
-    if (service === 'cloudfront') {
-      const [, distribution] = pathname.match(INVALIDATION_PATH)
-      const paths = (body.toString().match(/<Path>[^<]*/g) || []).map(path =>
-        path.replace('<Path>', '')
-      )
-      invalidations.push({distribution, paths})
-      res.writeHead(201, {'Content-Type': 'application/xml'})
-      return res.end('<Invalidation><Id>anInvalidationId</Id></Invalidation>')
-    }
-
-    const [, bucket, ...key] = pathname.split('/')
-    uploads.push({
-      bucket,
-      key: key.join('/'),
-      headers: req.headers,
-      body
-    })
-    res.writeHead(200, {ETag: '"anEtag"'})
-    res.end()
-  }
-
   const server = http.createServer((req, res) => {
     // Other programs, like terminals that look for dev servers, may request the port
-    if (req.method !== 'PUT' && req.method !== 'POST') {
+    if (req.headers.accept?.startsWith('text/html')) {
       res.writeHead(404)
       return res.end()
     }
@@ -66,7 +46,23 @@ const createFakeAws = () => {
     req.on('end', () =>
       setTimeout(() => {
         inFlight--
-        respond(req, res, Buffer.concat(chunks))
+        const {method, headers, url} = req
+        const request = {
+          service: getService(headers.host),
+          method,
+          host: headers.host,
+          path: url,
+          headers,
+          body: Buffer.concat(chunks)
+        }
+        requests.push(request)
+        const {
+          status = 200,
+          headers: responseHeaders,
+          body = ''
+        } = handler?.(request) ?? RESPONSES[request.service] ?? {}
+        res.writeHead(status, responseHeaders)
+        res.end(body)
       }, delay)
     )
   })
@@ -75,24 +71,56 @@ const createFakeAws = () => {
     start: () => new Promise(resolve => server.listen(0, '127.0.0.1', resolve)),
     stop: () => new Promise(resolve => server.close(resolve)),
     reset,
+    /** The handler gets the request, and may return its `status`, `headers` and `body`. */
+    respondWith: newHandler => {
+      handler = newHandler
+    },
     /** Makes every request to the service, `s3` or `cloudfront`, fail. */
     failOn: (service, {code, status = 403}) => {
-      failure = {service, code, status}
+      handler = request =>
+        request.service === service
+          ? {
+              status,
+              body: `<Error><Code>${code}</Code><Message>${code}</Message></Error>`
+            }
+          : undefined
     },
     delayResponses: ms => {
       delay = ms
     },
+    get port() {
+      return server.address().port
+    },
     get endpoint() {
       return `http://127.0.0.1:${server.address().port}`
     },
+    get requests() {
+      return requests
+    },
+    /** The uploaded files, to the URL of a bucket like `https://a-bucket.s3.eu-west-1.amazonaws.com`. */
     get uploads() {
-      return uploads
+      return requests
+        .filter(({service}) => service === 's3')
+        .map(({host, path, headers, body}) => ({
+          bucket: host.split('.')[0],
+          key: decodeURIComponent(path.slice(1)),
+          host,
+          headers,
+          body
+        }))
     },
     get keys() {
-      return uploads.map(({key}) => key).sort()
+      return this.uploads.map(({key}) => key).sort()
     },
     get invalidations() {
-      return invalidations
+      return requests
+        .filter(({service}) => service === 'cloudfront')
+        .map(({path, body}) => ({
+          distribution: path.split('/')[3],
+          paths: [...body.toString().matchAll(/<Path>([^<]*)/g)].map(
+            ([, path]) => path
+          )
+        }))
     },
     get maxInFlight() {
       return maxInFlight
@@ -100,11 +128,26 @@ const createFakeAws = () => {
   }
 }
 
-/** Sends the requests of the AWS SDK in this process to the given server. */
-const setEndpoint = endpoint =>
-  AWS.config.update({endpoint, s3ForcePathStyle: true, maxRetries: 0})
+const {request} = https
 
-// The CLI runs in its own process: it loads this file with `node --require`.
-if (process.env.FAKE_AWS_ENDPOINT) setEndpoint(process.env.FAKE_AWS_ENDPOINT)
+/** Sends the HTTPS requests of this process to the server in that port. */
+export const redirectAws = port => {
+  https.request = ({hostname, headers, ...options}, callback) =>
+    http.request(
+      {
+        ...options,
+        headers: {host: hostname, ...headers},
+        hostname: '127.0.0.1',
+        port,
+        protocol: 'http:'
+      },
+      callback
+    )
+}
 
-module.exports = {createFakeAws, setEndpoint}
+export const restoreAws = () => {
+  https.request = request
+}
+
+// The CLI runs in its own process: it loads this file with `node --import`.
+if (process.env.FAKE_AWS_PORT) redirectAws(process.env.FAKE_AWS_PORT)

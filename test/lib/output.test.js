@@ -1,12 +1,12 @@
-const {spawnSync} = require('child_process')
-const path = require('path')
-const {describe, expect, it} = require('bun:test')
+import {spawnSync} from 'node:child_process'
+import path from 'node:path'
+import {describe, expect, it} from 'bun:test'
 
-const OUTPUT = path.resolve(__dirname, '../../lib/output.js')
+const OUTPUT = path.resolve(import.meta.dirname, '../../lib/output.js')
 
 // The level is read when the module is loaded, so each case needs its own process
 const run = (code, env = {}) => {
-  const script = `const log = require(${JSON.stringify(OUTPUT)}); ${code}`
+  const script = `import log from ${JSON.stringify(OUTPUT)}; ${code}`
   const {status, stdout, stderr} = spawnSync(
     process.execPath,
     ['--eval', script],
@@ -55,7 +55,7 @@ describe('Output', () => {
     )
   })
 
-  it.failing('Should log nothing with `none`', () => {
+  it('Should log nothing with `none`', () => {
     const {stdout, stderr} = run(LOG_ALL, {S3_FOLDER_UPLOAD_LOG: 'none'})
 
     expect(stdout + stderr).toBe('')
